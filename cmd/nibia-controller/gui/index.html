@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIBIA Controller</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <div class="brand">
+      <span class="brand-mark">NIBIA</span>
+      <span class="brand-name">Controller</span>
+    </div>
+    <div class="meta">
+      <span id="version">v0.7.0</span>
+      <span class="divider">&#8226;</span>
+      <span id="fingerprint" class="fingerprint"></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="panel">
+      <h2>Pairing</h2>
+      <p class="sub">Generate a short-lived pairing code (6 digits, valid 5 minutes) for a worker node to claim.</p>
+      <div class="toolbar">
+        <button id="genCode" type="button">Generate pairing code</button>
+        <a id="copyCode" class="link" href="#" style="display:none">Copy</a>
+      </div>
+      <div id="codeBox" class="codebox" style="display:none">
+        <span class="code" id="pairCode"></span>
+        <span class="expires" id="pairExpires">expires in <b id="pairTtl">5:00</b></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Paired machines</h2>
+      <p class="sub">Machines trusted by this controller. Open an SSH session to a paired machine from here.</p>
+      <div class="toolbar">
+        <span id="refresh" class="link">Refresh</span>
+      </div>
+      <table class="table" id="nodesTable">
+        <thead>
+          <tr>
+            <th style="width:26%">Machine</th>
+            <th style="width:12%">Status</th>
+            <th style="width:18%">Address</th>
+            <th style="width:14%">OS / Arch</th>
+            <th style="width:14%">Last seen</th>
+            <th style="width:12%">Credentials</th>
+            <th style="width:14%">Action</th>
+          </tr>
+        </thead>
+        <tbody id="nodesBody"></tbody>
+      </table>
+      <div id="empty" class="empty" style="display:none">No paired machines yet.</div>
+    </section>
+  </main>
+
+  <footer class="bar foot">
+    <span id="statusMsg" class="msg"></span>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

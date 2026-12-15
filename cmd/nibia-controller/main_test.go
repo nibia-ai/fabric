@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nibia-ai/fabric/internal/credential"
 	"github.com/nibia-ai/fabric/internal/executor"
 	"github.com/nibia-ai/fabric/internal/identity"
 	"github.com/nibia-ai/fabric/internal/lease"
@@ -28,12 +29,17 @@ func testController(t *testing.T) *controller {
 	if err != nil {
 		t.Fatal(err)
 	}
+	credStore, err := credential.NewStore(filepath.Join(dir, "credentials"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	jobs := lease.NewStore(nil, nil)
 
 	return &controller{
 		reg:           newRegistry(),
 		pairs:         newPairCodes(),
 		trust:         trust,
+		credStore:     credStore,
 		jobs:          jobs,
 		relayHub:      nil,
 		relays:        nil,
@@ -332,5 +338,156 @@ func TestGenerativeFabricEndpoint(t *testing.T) {
 	}
 	if summary.KnownNodes != 1 || summary.OnlineNodes != 1 {
 		t.Fatalf("unexpected summary: %+v", summary)
+	}
+}
+
+func TestCredentialsStoreListDelete(t *testing.T) {
+	c := testController(t)
+	srv := httptest.NewServer(c.adminMux())
+	defer srv.Close()
+
+	body, _ := json.Marshal(types.CredentialRequest{
+		NodeID:   "node-1",
+		Username: "alice",
+		Password: "secret",
+	})
+	req := protocolRequest(t, http.MethodPost, srv.URL+"/v1/credentials", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("store status=%d want 201", resp.StatusCode)
+	}
+
+	var created types.CredentialResponse
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if created.NodeID != "node-1" || created.Username != "alice" || !created.HasPassword {
+		t.Fatalf("unexpected created: %+v", created)
+	}
+
+	// List returns the stored credential (secret-free).
+	req = protocolRequest(t, http.MethodGet, srv.URL+"/v1/credentials", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list status=%d want 200", resp.StatusCode)
+	}
+	var list []types.CredentialResponse
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].NodeID != "node-1" || list[0].Username != "alice" || !list[0].HasPassword {
+		t.Fatalf("unexpected list: %+v", list)
+	}
+
+	// Delete.
+	req = protocolRequest(t, http.MethodDelete, srv.URL+"/v1/credentials/node-1", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete status=%d want 200", resp.StatusCode)
+	}
+
+	// Gone after delete.
+	req = protocolRequest(t, http.MethodGet, srv.URL+"/v1/credentials", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("expected empty list after delete, got %+v", list)
+	}
+}
+
+func TestSSHOpenRequiresExistingNode(t *testing.T) {
+	c := testController(t)
+	srv := httptest.NewServer(c.adminMux())
+	defer srv.Close()
+
+	body, _ := json.Marshal(types.SSHOpenRequest{NodeID: "no-such-node"})
+	req := protocolRequest(t, http.MethodPost, srv.URL+"/v1/ssh/open", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("ssh open status=%d want 404", resp.StatusCode)
+	}
+}
+
+func TestSSHOpenResolvesRegisteredNode(t *testing.T) {
+	c := testController(t)
+	c.reg.upsert(types.Node{
+		ID:            "node-1",
+		Name:          "Worker-1",
+		Hostname:      "worker1.local",
+		PreferredAddress: "192.168.1.42",
+		OS:            "linux",
+		Arch:          "amd64",
+		UpdatedAt:     time.Now().UTC(),
+	})
+	// Store credentials so a username is available.
+	if err := c.credStore.Set(credential.Credential{
+		NodeID:   "node-1",
+		Username: "bob",
+		Password: "pw",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(c.adminMux())
+	defer srv.Close()
+
+	body, _ := json.Marshal(types.SSHOpenRequest{NodeID: "node-1"})
+	req := protocolRequest(t, http.MethodPost, srv.URL+"/v1/ssh/open", body)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ssh open status=%d want 200", resp.StatusCode)
+	}
+	var out types.SSHOpenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.NodeID != "node-1" || out.Address != "192.168.1.42" || out.User != "bob" || !out.Opened {
+		t.Fatalf("unexpected ssh open response: %+v", out)
+	}
+}
+
+func TestGUIEndpoint(t *testing.T) {
+	c := testController(t)
+	srv := httptest.NewServer(c.adminMux())
+	defer srv.Close()
+
+	req := protocolRequest(t, http.MethodGet, srv.URL+"/gui/", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("gui status=%d want 200", resp.StatusCode)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct != "text/html; charset=utf-8" {
+		t.Fatalf("gui content-type=%q want text/html", ct)
 	}
 }
