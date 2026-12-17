@@ -364,3 +364,35 @@ type CancelJobResponse struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 }
+
+// CredentialRequest carries a machine user's credentials for a paired node.
+type CredentialRequest struct {
+	NodeID  string `json:"node_id"`
+	Username string `json:"username"`
+	Password string `json:"password,omitempty"`
+	KeyPath  string `json:"key_path,omitempty"`
+}
+
+// CredentialResponse confirms stored credentials (secret-free).
+type CredentialResponse struct {
+	NodeID    string    `json:"node_id"`
+	Username  string    `json:"username"`
+	HasPassword bool   `json:"has_password"`
+	HasKey      bool   `json:"has_key"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// SSHOpenRequest asks the controller to open an SSH session to a paired node.
+type SSHOpenRequest struct {
+	NodeID string `json:"node_id"`
+}
+
+// SSHOpenResponse reports the action taken to open SSH.
+type SSHOpenResponse struct {
+	NodeID   string `json:"node_id"`
+	Address  string `json:"address,omitempty"`
+	User     string `json:"user,omitempty"`
+	Opened   bool   `json:"opened"`
+	Command  string `json:"command,omitempty"`
+	Note     string `json:"note,omitempty"`
+}

@@ -1,0 +1,152 @@
+* { box-sizing: border-box; }
+html { font-size: 14px; }
+body {
+  margin: 0;
+  background: #f5f5f5;
+  color: #1a1a1a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+.shell { max-width: 1000px; margin: 0 auto; padding: 0; }
+.bar {
+  background: #1a2e4a;
+  color: #ffffff;
+  padding: 12px 18px;
+  border-bottom: 1px solid #0f2036;
+}
+.bar.foot {
+  background: #ffffff;
+  border-top: 1px solid #dddddd;
+  border-bottom: none;
+  padding: 8px 18px;
+  font-size: 12px;
+  color: #666666;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; letter-spacing: 0.4px; }
+.brand-mark { color: #ffffff; }
+.brand-name { color: #cfd8e6; }
+.meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #9fb3c8; }
+.meta .divider { color: #5a7493; }
+.fingerprint { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #8fb0d1; }
+
+.wrap { padding: 22px 18px 30px; display: flex; flex-direction: column; gap: 22px; }
+.panel {
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  padding: 18px;
+}
+.panel h2 {
+  margin: 0 0 8px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a2e4a;
+  letter-spacing: 0.2px;
+}
+.sub {
+  margin: 0 0 14px 0;
+  font-size: 12.5px;
+  color: #555555;
+}
+.toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+button {
+  background: #1a2e4a;
+  color: #ffffff;
+  border: 1px solid #142436;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 2px;
+}
+button:hover { background: #243e5e; }
+button:active { background: #142436; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.link { color: #1565c0; text-decoration: none; font-size: 12.5px; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+
+.codebox {
+  border: 1px solid #cccccc;
+  background: #fafafa;
+  padding: 14px 16px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.code {
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #1a2e4a;
+  user-select: all;
+}
+.expires {
+  font-size: 12.5px;
+  color: #666666;
+  margin-left: auto;
+}
+.expires b { color: #1a2e4a; }
+
+.table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: #555555;
+  border-bottom: 2px solid #1a2e4a;
+  padding: 9px 10px;
+}
+.table td {
+  border-bottom: 1px solid #e0e0e0;
+  padding: 10px 10px;
+  font-size: 13px;
+}
+.table tr:last-child td { border-bottom: none; }
+.table tr:hover td { background: #f4f7fa; }
+
+.status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #cccccc;
+}
+.dot.online { background: #2e7d32; box-shadow: 0 0 0 1px #2e7d32; }
+.dot.offline { background: #c62828; box-shadow: 0 0 0 1px #c62828; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #333333; }
+.cred-none { color: #999999; font-size: 12px; }
+.cred-ok { color: #2e7d32; font-weight: 600; font-size: 12px; }
+.cred-manage { color: #1565c0; text-decoration: none; font-size: 12px; cursor: pointer; }
+.cred-manage:hover { text-decoration: underline; }
+
+.empty { padding: 30px; text-align: center; color: #888888; font-size: 13px; }
+
+.msg { color: #1a2e4a; font-weight: 600; font-size: 12.5px; }
+.msg.warn { color: #b35900; }
+.msg.err { color: #c62828; }
+
+.row-actions { display: flex; gap: 8px; align-items: center; }
+.inline-form {
+  border-top: 1px solid #dddddd;
+  padding-top: 10px;
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.inline-form input {
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid #aaaaaa;
+  border-radius: 2px;
+  background: #ffffff;
+}
+.inline-form input:focus { outline: none; border-color: #1a2e4a; }
+.inline-form label { font-size: 11.5px; color: #555555; margin-right: 4px; white-space: nowrap; }
+.small { font-size: 11px; color: #888888; margin-left: 6px; }

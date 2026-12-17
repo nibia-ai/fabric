@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,14 +18,18 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nibia-ai/fabric/internal/credential"
 	"github.com/nibia-ai/fabric/internal/discovery"
 	"github.com/nibia-ai/fabric/internal/executor"
 	"github.com/nibia-ai/fabric/internal/fabric"
@@ -35,6 +40,9 @@ import (
 	"github.com/nibia-ai/fabric/internal/types"
 	"github.com/nibia-ai/fabric/internal/version"
 )
+
+//go:embed gui/*
+var guiFS embed.FS
 
 const (
 	headerVersion  = "X-Nibia-Version"
@@ -275,6 +283,7 @@ type controller struct {
 	reg           *registry
 	pairs         *pairCodes
 	trust         *trustStore
+	credStore     *credential.Store
 	jobs          *lease.Store
 	relayHub      *rpcrelay.Hub
 	relays        *rpcrelay.Manager
@@ -711,6 +720,137 @@ func (c *controller) adminMux() http.Handler {
 		writeJSON(w, http.StatusOK, record)
 	})
 
+	mux.HandleFunc("/gui/", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocal(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		path := strings.TrimPrefix(r.URL.Path, "/gui/")
+		if path == "" || path == "/" {
+			path = "index.html"
+		}
+		b, err := guiFS.ReadFile("gui/" + path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", guiContentType(path))
+		w.Header().Set(headerVersion, version.Version)
+		w.Header().Set(headerProtocol, version.ProtocolVersion)
+		_, _ = w.Write(b)
+	})
+
+	mux.HandleFunc("/v1/credentials", func(w http.ResponseWriter, r *http.Request) {
+		if !requireLocal(w, r) || !requireProtocol(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			summaries := c.credStore.List()
+			writeJSON(w, http.StatusOK, summaries)
+		case http.MethodPost:
+			var req types.CredentialRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, types.APIError{Error: "invalid credentials"})
+				return
+			}
+			req.NodeID = strings.TrimSpace(req.NodeID)
+			req.Username = strings.TrimSpace(req.Username)
+			if req.NodeID == "" || req.Username == "" {
+				writeJSON(w, http.StatusBadRequest, types.APIError{Error: "node_id and username are required"})
+				return
+			}
+			cred := credential.Credential{
+				NodeID:   req.NodeID,
+				Username: req.Username,
+				Password: req.Password,
+				KeyPath:  req.KeyPath,
+			}
+			if err := c.credStore.Set(cred); err != nil {
+				writeJSON(w, http.StatusInternalServerError, types.APIError{Error: err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusCreated, types.CredentialResponse{
+				NodeID:        cred.NodeID,
+				Username:      cred.Username,
+				HasPassword:   cred.Password != "",
+				HasKey:        cred.KeyPath != "",
+				UpdatedAt:     cred.UpdatedAt,
+			})
+		default:
+			w.Header().Set("Allow", "GET, POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/v1/credentials/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || !requireLocal(w, r) || !requireProtocol(w, r) {
+			return
+		}
+		nodeID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/credentials/"))
+		if nodeID == "" || strings.Contains(nodeID, "/") {
+			writeJSON(w, http.StatusBadRequest, types.APIError{Error: "node id is required"})
+			return
+		}
+		if !c.credStore.Delete(nodeID) {
+			writeJSON(w, http.StatusNotFound, types.APIError{Error: "credentials not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	})
+
+	mux.HandleFunc("/v1/ssh/open", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !requireLocal(w, r) || !requireProtocol(w, r) {
+			return
+		}
+		var req types.SSHOpenRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, types.APIError{Error: "invalid ssh open request"})
+			return
+		}
+		nodeID := strings.TrimSpace(req.NodeID)
+		if nodeID == "" {
+			writeJSON(w, http.StatusBadRequest, types.APIError{Error: "node_id is required"})
+			return
+		}
+
+		// Resolve the node's address from the registry.
+		var address, nodeName string
+		for _, st := range c.reg.list() {
+			if strings.EqualFold(st.Node.ID, nodeID) {
+				address = st.Node.PreferredAddress
+				nodeName = st.Node.Name
+				if address == "" && len(st.Node.NetworkInterfaces) > 0 {
+					address = st.Node.NetworkInterfaces[0].Address
+				}
+				break
+			}
+		}
+		if address == "" {
+			writeJSON(w, http.StatusNotFound, types.APIError{Error: "node not found"})
+			return
+		}
+
+		cred, _ := c.credStore.Get(nodeID)
+		user := cred.Username
+		if user == "" {
+			user = nodeName
+		}
+
+		opened, cmd, note := openSSH(address, user)
+		writeJSON(w, http.StatusOK, types.SSHOpenResponse{
+			NodeID:   nodeID,
+			Address:  address,
+			User:     user,
+			Opened:   opened,
+			Command:  cmd,
+			Note:     note,
+		})
+	})
+
 	mux.HandleFunc("/v1/jobs", func(w http.ResponseWriter, r *http.Request) {
 		if !requireLocal(w, r) || !requireProtocol(w, r) {
 			return
@@ -1029,6 +1169,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("trust store: %v", err)
 	}
+	credStore, err := credential.NewStore(filepath.Join(*stateDir, "credentials"))
+	if err != nil {
+		log.Fatalf("credential store: %v", err)
+	}
 	jobsPath := filepath.Join(*stateDir, "jobs.json")
 	initialJobs, err := loadJobs(jobsPath)
 	if err != nil {
@@ -1045,6 +1189,7 @@ func main() {
 		reg:           newRegistry(),
 		pairs:         newPairCodes(),
 		trust:         trust,
+		credStore:     credStore,
 		jobs:          jobs,
 		relayHub:      relayHub,
 		relays:        relays,
@@ -1181,3 +1326,51 @@ func requestHostname(r *http.Request) string {
 }
 
 func certPEMString(b []byte) string { return string(b) }
+
+func guiContentType(path string) string {
+	switch {
+	case strings.HasSuffix(path, ".css"):
+		return "text/css; charset=utf-8"
+	case strings.HasSuffix(path, ".js"):
+		return "application/javascript; charset=utf-8"
+	default:
+		return "text/html; charset=utf-8"
+	}
+}
+
+// openSSH opens an SSH session to address as user using the host's default
+// URL handler (delegating auth to the user's own SSH client/agent). It
+// returns whether a handler was launched, the ssh command shown to the user,
+// and a note describing the result.
+func openSSH(address, user string) (opened bool, command, note string) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		host = address
+		port = "22"
+	}
+	u := url.URL{Scheme: "ssh", Host: net.JoinHostPort(host, port), User: url.User(user)}
+	command = "ssh " + user + "@" + net.JoinHostPort(host, port)
+
+	switch runtime.GOOS {
+	case "darwin":
+		cmd := exec.Command("open", u.String())
+		if err := cmd.Start(); err == nil {
+			return true, command, "opened via default URL handler"
+		}
+		note = "failed to open url handler: " + err.Error()
+	case "windows":
+		// rundll32 launches the registered handler for the ssh:// scheme.
+		cmd := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", u.String())
+		if err := cmd.Start(); err == nil {
+			return true, command, "opened via default URL handler"
+		}
+		note = "failed to open url handler: " + err.Error()
+	default:
+		cmd := exec.Command("xdg-open", u.String())
+		if err := cmd.Start(); err == nil {
+			return true, command, "opened via default URL handler"
+		}
+		note = "failed to open url handler: " + err.Error()
+	}
+	return false, command, note
+}
